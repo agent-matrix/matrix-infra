@@ -1,14 +1,13 @@
 ##
 ## Matrix-Infra — reference deployment for the Agent-Matrix alive system
 ##
-## Targets are written to support reproducible, auditable workflows.
+## Targets support reproducible, auditable workflows.
 ## Use `make help` to discover commands.
 ##
 
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
-# Optional: override where upstream repos are cloned for local builds
 CLONE_DIR ?= builds
 
 # --- Internal Python Script for Linting ---
@@ -27,43 +26,65 @@ print("OK" if bad==0 else f"FAILED: {bad} files")
 sys.exit(0 if bad==0 else 1)
 endef
 export LINT_SCRIPT
-# ------------------------------------------
 
-.PHONY: help build install install-minikube install-oracle deploy deploy-minikube deploy-docker-compose preflight health-check generate-secrets docs-serve docs-build lint
+.PHONY: help build build-compose install install-minikube install-oracle deploy deploy-oracle oracle-config oracle-init oracle-plan destroy-oracle output-oracle deploy-minikube deploy-docker-compose preflight health-check generate-secrets docs-serve docs-build lint
 
 help: ## Show a Matrix-style command reference
 	@echo "\n🧬  Matrix-Infra — Alive System Infrastructure"
 	@echo "======================================================="
-	@echo "Purpose: reproducible infrastructure to run and study governed, long-lived AI systems."
-	@echo "Scope:   Kubernetes overlays (MiniKube/K3s) + VM deployments (Oracle/Compose) + CI builds."
-	@echo "Note:    This repository is not a commercial product; it is an open reference implementation."
+	@echo "Purpose: reproducible infrastructure to run governed, long-lived AI systems."
+	@echo "Scope:   Oracle Terraform + Docker Compose + Kubernetes overlays + local dev."
 	@echo "\nCommands:"
-	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_.-]+:.*##/ {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
-	@echo "\nQuick Start:"
-	@echo "  make preflight             # check system requirements"
-	@echo "  make deploy-minikube       # deploy to MiniKube (recommended for local dev)"
-	@echo "  make health-check          # verify deployment"
-	@echo ""
-	@echo "Examples:"
-	@echo "  make generate-secrets      # generate production secrets"
-	@echo "  make deploy-docker-compose # deploy to Docker Compose"
-	@echo "  make docs-serve            # serve docs locally"
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_.-]+:.*##/ {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo "\nSurvival-mode quick start:"
+	@echo "  make oracle-config       # interactive OCI + secrets generation"
+	@echo "  make oracle-plan         # preview Oracle resources"
+	@echo "  make deploy-oracle       # Terraform deploy + cloud-init bootstrap"
+	@echo "\nLocal/legacy examples:"
+	@echo "  make deploy-docker-compose"
+	@echo "  make deploy-minikube"
+	@echo "  make health-check"
 	@echo ""
 
-build: ## Build all container images needed by the platform (local Docker)
+build: ## Build/pull all container images needed by the platform
 	@CLONE_DIR="$(CLONE_DIR)" bash scripts/build_all.sh
 
-install: ## Interactive installer (choose MiniKube or Oracle)
+build-compose: ## Pull Docker Compose images for the Oracle survival stack
+	@cd platforms/oracle/compose && docker compose pull || true
+
+install: ## Interactive installer (choose MiniKube or Oracle Compose)
 	@bash scripts/install.sh
 
 install-minikube: ## Validate deps, start MiniKube if needed, deploy manifests
 	@bash scripts/setup_minikube.sh
 
-install-oracle: ## Deploy services on an Oracle VM (Docker Compose)
+install-oracle: ## Deploy services on an existing Oracle VM (Docker Compose only)
 	@cd platforms/oracle/compose && docker compose pull && docker compose up -d
 
-deploy: ## One-command deployment (interactive, choose platform)
+deploy: ## One-command deployment selector; supports Oracle Terraform
 	@bash scripts/deploy.sh
+
+oracle-config: ## Interactive generation of Oracle Terraform variables and runtime .env
+	@bash scripts/oracle-configure.sh
+
+oracle-init: ## Initialize Terraform for Oracle Cloud
+	@cd infra/oracle && terraform init
+
+oracle-plan: ## Show Terraform plan for Oracle Cloud survival infrastructure
+	@test -f infra/oracle/terraform.tfvars || (echo "Missing infra/oracle/terraform.tfvars. Run: make oracle-config" && exit 1)
+	@cd infra/oracle && terraform init && terraform plan
+
+deploy-oracle: ## Create/update Oracle infrastructure with Terraform and bootstrap survival stack
+	@test -f infra/oracle/terraform.tfvars || (echo "Missing infra/oracle/terraform.tfvars. Run: make oracle-config" && exit 1)
+	@cd infra/oracle && terraform init && terraform apply
+	@cd infra/oracle && terraform output
+
+destroy-oracle: ## Destroy Oracle infrastructure created by Terraform
+	@test -f infra/oracle/terraform.tfvars || (echo "Missing infra/oracle/terraform.tfvars. Run: make oracle-config" && exit 1)
+	@cd infra/oracle && terraform destroy
+
+output-oracle: ## Print Oracle Terraform outputs
+	@cd infra/oracle && terraform output
 
 deploy-minikube: ## One-command deployment to MiniKube with checks
 	@bash scripts/deploy.sh minikube

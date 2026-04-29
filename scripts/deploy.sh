@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
 
-# One-command deployment script for Agent-Matrix infrastructure
-# Handles pre-flight checks, deployment, and post-deployment verification
-# Usage: ./deploy.sh [minikube|docker-compose] [--skip-checks] [--skip-verify]
+# One-command deployment script for Agent-Matrix infrastructure.
+# Usage: ./scripts/deploy.sh [oracle|minikube|docker-compose] [--skip-checks] [--skip-verify]
 
 set -euo pipefail
 
-# Colors
-RED="\033[1;31m"
-GREEN="\033[1;32m"
-YELLOW="\033[1;33m"
-BLUE="\033[1;34m"
-BOLD="\033[1m"
-NC="\033[0m"
-
-DEPLOYMENT_TYPE=""
-SKIP_CHECKS=false
-SKIP_VERIFY=false
+RED="\033[1;31m"; GREEN="\033[1;32m"; YELLOW="\033[1;33m"; BLUE="\033[1;34m"; BOLD="\033[1m"; NC="\033[0m"
+DEPLOYMENT_TYPE=""; SKIP_CHECKS=false; SKIP_VERIFY=false
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 usage() {
-  echo "Usage: $0 [minikube|docker-compose] [OPTIONS]"
+  echo "Usage: $0 [oracle|minikube|docker-compose] [OPTIONS]"
   echo ""
   echo "Options:"
   echo "  --skip-checks    Skip pre-flight checks"
@@ -29,298 +19,140 @@ usage() {
   echo "  --help           Show this help message"
   echo ""
   echo "Examples:"
-  echo "  $0 minikube                    # Deploy to MiniKube with all checks"
-  echo "  $0 docker-compose --skip-checks # Deploy to Docker Compose, skip pre-flight"
-  echo ""
+  echo "  $0 oracle                      # Terraform deploy to Oracle Cloud"
+  echo "  $0 docker-compose --skip-checks # Deploy to current VM with Docker Compose"
+  echo "  $0 minikube                    # Deploy to MiniKube"
   exit 1
 }
 
-banner() {
-  echo ""
-  echo "============================================================"
-  echo "  $1"
-  echo "============================================================"
-  echo ""
-}
+banner(){ echo ""; echo "============================================================"; echo "  $1"; echo "============================================================"; echo ""; }
+step(){ echo -e "\n${BLUE}▶${NC} ${BOLD}$1${NC}\n"; }
+success(){ echo -e "${GREEN}✓${NC} $1"; }
+warn(){ echo -e "${YELLOW}⚠${NC} $1"; }
+die(){ echo -e "${RED}✗${NC} $1" >&2; exit 1; }
 
-step() {
-  echo -e "\n${BLUE}▶${NC} ${BOLD}$1${NC}\n"
-}
-
-success() {
-  echo -e "${GREEN}✓${NC} $1"
-}
-
-error() {
-  echo -e "${RED}✗${NC} $1" >&2
-}
-
-warn() {
-  echo -e "${YELLOW}⚠${NC} $1"
-}
-
-die() {
-  error "$1"
-  exit 1
-}
-
-parse_args() {
+parse_args(){
   while [[ $# -gt 0 ]]; do
-    case $1 in
-      minikube|docker-compose)
-        DEPLOYMENT_TYPE="$1"
-        shift
-        ;;
-      --skip-checks)
-        SKIP_CHECKS=true
-        shift
-        ;;
-      --skip-verify)
-        SKIP_VERIFY=true
-        shift
-        ;;
-      --help|-h)
-        usage
-        ;;
-      *)
-        echo "Unknown option: $1"
-        usage
-        ;;
+    case "$1" in
+      oracle|minikube|docker-compose) DEPLOYMENT_TYPE="$1"; shift ;;
+      --skip-checks) SKIP_CHECKS=true; shift ;;
+      --skip-verify) SKIP_VERIFY=true; shift ;;
+      --help|-h) usage ;;
+      *) echo "Unknown option: $1"; usage ;;
     esac
   done
-
   if [ -z "$DEPLOYMENT_TYPE" ]; then
-    echo "Error: Deployment type required"
-    echo ""
-    usage
+    echo "Select deployment target:"
+    echo "  1) oracle          Terraform creates Oracle Cloud infra + cloud-init bootstraps stack"
+    echo "  2) docker-compose  Deploy on current VM"
+    echo "  3) minikube        Deploy local Kubernetes manifests"
+    read -r -p "Choice [1]: " choice
+    case "${choice:-1}" in
+      1|oracle) DEPLOYMENT_TYPE="oracle" ;;
+      2|docker-compose) DEPLOYMENT_TYPE="docker-compose" ;;
+      3|minikube) DEPLOYMENT_TYPE="minikube" ;;
+      *) usage ;;
+    esac
   fi
 }
 
-run_preflight_checks() {
+run_preflight_checks(){
   step "Running pre-flight checks..."
-
-  if [ "$SKIP_CHECKS" = true ]; then
-    warn "Skipping pre-flight checks (--skip-checks specified)"
-    return 0
-  fi
-
-  if [ ! -x "$SCRIPT_DIR/preflight-check.sh" ]; then
-    warn "Pre-flight check script not found or not executable, skipping..."
-    return 0
-  fi
-
-  if ! "$SCRIPT_DIR/preflight-check.sh" "$DEPLOYMENT_TYPE"; then
-    die "Pre-flight checks failed. Fix errors and try again, or use --skip-checks to bypass."
-  fi
-
+  if [ "$SKIP_CHECKS" = true ]; then warn "Skipping pre-flight checks"; return 0; fi
+  case "$DEPLOYMENT_TYPE" in
+    oracle)
+      command -v terraform >/dev/null 2>&1 || die "Terraform is required for Oracle deployment"
+      success "Terraform found"
+      ;;
+    *)
+      if [ -x "$SCRIPT_DIR/preflight-check.sh" ]; then "$SCRIPT_DIR/preflight-check.sh" "$DEPLOYMENT_TYPE" || die "Pre-flight checks failed"; fi
+      ;;
+  esac
   success "Pre-flight checks passed"
 }
 
-deploy_minikube() {
+deploy_oracle(){
+  step "Deploying Oracle Cloud infrastructure with Terraform..."
+  cd "$PROJECT_ROOT"
+  if [ ! -f "$PROJECT_ROOT/infra/oracle/terraform.tfvars" ]; then
+    warn "Terraform variables are missing. Starting interactive Oracle configuration."
+    bash "$PROJECT_ROOT/scripts/oracle-configure.sh"
+  fi
+  cd "$PROJECT_ROOT/infra/oracle"
+  terraform init || die "terraform init failed"
+  terraform apply || die "terraform apply failed"
+  terraform output || true
+  success "Oracle Terraform deployment complete"
+}
+
+deploy_minikube(){
   step "Deploying to MiniKube..."
-
   cd "$PROJECT_ROOT"
-
-  # Check if minikube is running, start if not
   if ! minikube status >/dev/null 2>&1; then
-    echo "MiniKube is not running. Starting with default resources (4 CPUs, 8GB RAM)..."
     minikube start --cpus=4 --memory=8192 || die "Failed to start MiniKube"
-    success "MiniKube started"
-  else
-    success "MiniKube is already running"
   fi
-
-  # Create namespace
-  echo "Creating matrix namespace..."
   kubectl create namespace matrix --dry-run=client -o yaml | kubectl apply -f - || die "Failed to create namespace"
-  success "Namespace created"
-
-  # Set context
-  echo "Setting kubectl context..."
   kubectl config set-context --current --namespace=matrix || die "Failed to set context"
-  success "Context set to matrix namespace"
-
-  # Apply kustomization
-  echo "Applying Kubernetes manifests..."
   kubectl apply -k platforms/minikube || die "Failed to apply manifests"
-  success "Manifests applied"
-
-  # Wait for pods to be scheduled
-  echo "Waiting for pods to be scheduled..."
-  sleep 5
-
-  success "MiniKube deployment complete!"
-
-  # Show deployment info
-  echo ""
-  echo "Deployment started. Pods may take a few minutes to become ready."
-  echo "Monitor status with: kubectl get pods -n matrix -w"
-  echo ""
+  success "MiniKube deployment complete"
 }
 
-deploy_docker_compose() {
+deploy_docker_compose(){
   step "Deploying with Docker Compose..."
-
   local compose_dir="$PROJECT_ROOT/platforms/oracle/compose"
-
-  if [ ! -d "$compose_dir" ]; then
-    die "Docker Compose directory not found: $compose_dir"
-  fi
-
+  [ -d "$compose_dir" ] || die "Docker Compose directory not found: $compose_dir"
   cd "$compose_dir"
-
-  # Check for .env file
   if [ ! -f .env ]; then
-    warn ".env file not found"
-    echo ""
-    echo "Creating .env from .env.example..."
-    if [ -f .env.example ]; then
-      cp .env.example .env
-      warn "Please edit platforms/oracle/compose/.env and configure your settings"
-      echo ""
-      read -p "Press Enter when you've configured the .env file, or Ctrl+C to abort..."
-    else
-      die ".env.example not found. Cannot proceed."
-    fi
-  else
-    success ".env file found"
+    [ -f .env.example ] || die ".env.example not found"
+    cp .env.example .env
+    warn "Created .env. Edit platforms/oracle/compose/.env before production use."
   fi
-
-  # Determine compose command
-  local compose_cmd="docker compose"
-  if ! docker compose version >/dev/null 2>&1; then
-    if command -v docker-compose >/dev/null 2>&1; then
-      compose_cmd="docker-compose"
-    else
-      die "Docker Compose is not available"
-    fi
-  fi
-
-  # Pull images
-  echo "Pulling latest images..."
-  $compose_cmd pull || die "Failed to pull images"
-  success "Images pulled"
-
-  # Start services
-  echo "Starting services..."
-  $compose_cmd up -d || die "Failed to start services"
-  success "Services started"
-
-  # Wait a moment for services to initialize
-  echo "Waiting for services to initialize..."
-  sleep 10
-
-  success "Docker Compose deployment complete!"
-
-  echo ""
-  echo "Services are starting in the background."
-  echo "Monitor logs with: docker compose logs -f"
-  echo ""
-
-  cd "$PROJECT_ROOT"
+  docker compose pull || true
+  docker compose up -d --remove-orphans || die "Failed to start services"
+  docker compose ps
+  success "Docker Compose deployment complete"
 }
 
-run_health_checks() {
+run_health_checks(){
   step "Running health checks..."
-
-  if [ "$SKIP_VERIFY" = true ]; then
-    warn "Skipping health checks (--skip-verify specified)"
+  if [ "$SKIP_VERIFY" = true ] || [ "$DEPLOYMENT_TYPE" = "oracle" ]; then
+    warn "Skipping local health checks for $DEPLOYMENT_TYPE. Use SSH output and cloud-init logs on the VM."
     return 0
   fi
-
-  if [ ! -x "$SCRIPT_DIR/health-check.sh" ]; then
-    warn "Health check script not found or not executable, skipping..."
-    return 0
-  fi
-
-  echo "Waiting 30 seconds for services to stabilize..."
-  sleep 30
-
-  if ! "$SCRIPT_DIR/health-check.sh" "$DEPLOYMENT_TYPE"; then
-    warn "Some health checks failed or services are still starting up"
-    echo ""
-    echo "This is normal for first-time deployments. Services may take 2-5 minutes to become fully ready."
-    echo "Run './scripts/health-check.sh $DEPLOYMENT_TYPE' again in a few minutes to verify."
-    echo ""
-    return 0
-  fi
-
-  success "Health checks passed"
+  [ -x "$SCRIPT_DIR/health-check.sh" ] && "$SCRIPT_DIR/health-check.sh" "$DEPLOYMENT_TYPE" || true
 }
 
-print_next_steps() {
-  banner "Deployment Complete!"
-
-  echo "Next steps:"
-  echo ""
-
-  if [ "$DEPLOYMENT_TYPE" = "minikube" ]; then
-    echo "1. Check pod status:"
-    echo "   kubectl get pods -n matrix"
-    echo ""
-    echo "2. View service URLs:"
-    echo "   minikube service list -n matrix"
-    echo ""
-    echo "3. Access Matrix Hub:"
-    echo "   export MINIKUBE_IP=\$(minikube ip)"
-    echo "   curl http://\$MINIKUBE_IP:30081"
-    echo ""
-    echo "4. Monitor logs:"
-    echo "   kubectl logs -f deployment/matrix-hub -n matrix"
-    echo ""
-    echo "5. Run health check:"
-    echo "   ./scripts/health-check.sh minikube"
-    echo ""
-  else
-    echo "1. Check service status:"
-    echo "   cd platforms/oracle/compose && docker compose ps"
-    echo ""
-    echo "2. View logs:"
-    echo "   cd platforms/oracle/compose && docker compose logs -f"
-    echo ""
-    echo "3. Access services:"
-    echo "   Matrix AI:       http://localhost:7860"
-    echo "   Matrix Guardian: http://localhost:8001"
-    echo ""
-    echo "4. Run health check:"
-    echo "   ./scripts/health-check.sh docker-compose"
-    echo ""
-  fi
-
-  echo "For troubleshooting, see: todo/TROUBLESHOOTING.md"
-  echo ""
-}
-
-main() {
-  parse_args "$@"
-
-  banner "Agent-Matrix Infrastructure Deployment"
-
-  echo "Deployment type: ${BOLD}$DEPLOYMENT_TYPE${NC}"
-  echo "Skip pre-flight: $SKIP_CHECKS"
-  echo "Skip verification: $SKIP_VERIFY"
-  echo ""
-
-  run_preflight_checks
-
+print_next_steps(){
+  banner "Deployment Complete"
   case "$DEPLOYMENT_TYPE" in
-    minikube)
-      deploy_minikube
+    oracle)
+      echo "Next steps:"
+      echo "  cd infra/oracle && terraform output"
+      echo "  ssh ubuntu@<public_ip>"
+      echo "  sudo tail -f /var/log/cloud-init-output.log"
+      echo "  cd /opt/agent-matrix/matrix-infra/platforms/oracle/compose && docker compose ps"
       ;;
     docker-compose)
-      deploy_docker_compose
+      echo "Next steps: cd platforms/oracle/compose && docker compose logs -f"
       ;;
-    *)
-      die "Unknown deployment type: $DEPLOYMENT_TYPE"
+    minikube)
+      echo "Next steps: kubectl get pods -n matrix -w"
       ;;
   esac
-
-  run_health_checks
-
-  print_next_steps
-
-  echo -e "${GREEN}${BOLD}Deployment successful!${NC}"
-  echo ""
 }
 
+main(){
+  parse_args "$@"
+  banner "Agent-Matrix Infrastructure Deployment"
+  echo "Deployment type: ${BOLD}$DEPLOYMENT_TYPE${NC}"
+  run_preflight_checks
+  case "$DEPLOYMENT_TYPE" in
+    oracle) deploy_oracle ;;
+    minikube) deploy_minikube ;;
+    docker-compose) deploy_docker_compose ;;
+  esac
+  run_health_checks
+  print_next_steps
+  echo -e "${GREEN}${BOLD}Deployment successful!${NC}"
+}
 main "$@"

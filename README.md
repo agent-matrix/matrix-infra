@@ -355,3 +355,15 @@ High-value contributions include:
 Apache-2.0 (unless a sub-repository states otherwise).
 
 
+
+## Oracle Terraform Survival Mode
+
+For fully automated Oracle Cloud deployment, use the Terraform workflow:
+
+```bash
+make oracle-config
+make oracle-plan
+make deploy-oracle
+```
+
+See [`docs/survival-oracle-terraform.md`](docs/survival-oracle-terraform.md).
