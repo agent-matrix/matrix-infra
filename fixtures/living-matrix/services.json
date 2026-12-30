@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "fixture_digest": "sha256:98e6c222c911f959732b4fdd5e5c0638a77c1b9c74d77a78cdc7907f65778945",
+  "services": [
+    {
+      "name": "os",
+      "repository": "agent-matrix/matrix-os",
+      "revision": "02880eb2e4d20caffa37be8c1275608104854a6e",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/fixture/run",
+      "schema_version": "run-envelope-v2",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "context",
+      "repository": "agent-matrix/matrix-context",
+      "revision": "1ddfd32965c28cf3d206d282bd356c0d22893558",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v1/recall",
+      "schema_version": "context-pack-v1",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "planner",
+      "repository": "agent-matrix/matrix-ai",
+      "revision": "18fa82bbd67d210f40ccc187d538f101686914db",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v2/deliberate",
+      "schema_version": "plan-ir-v2",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "policy",
+      "repository": "agent-matrix/matrix-guardian",
+      "revision": "376f24b12ee07dbe69671e182bfe49ca9738e6fb",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v1/evaluate",
+      "schema_version": "policy-grant",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "budget",
+      "repository": "agent-matrix/matrix-treasury",
+      "revision": "7a58c2b16c5dabc11ccaefc8ebc3bdac0cbf1140",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v1/budget/grant",
+      "schema_version": "budget-grant",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "compiler",
+      "repository": "agent-matrix/matrix-architect",
+      "revision": "5b0e15077a07470abb3ec27f4e76364bc016c196",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v2/compile",
+      "schema_version": "work-graph-v1",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "runtime",
+      "repository": "agent-matrix/matrix-runtime",
+      "revision": "4dfd54f29d5cd93f7d4e999e4b02716245ca6962",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v1/workflows",
+      "schema_version": "workflow-v1",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "driver",
+      "repository": "agent-matrix/matrix-hive-driver",
+      "revision": "e55e5eaac5653c655062f34b0b6a6201da1c68f3",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/v2/runs",
+      "schema_version": "hive-job-v2",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    },
+    {
+      "name": "verifier",
+      "repository": "agent-matrix/matrixlab",
+      "revision": "ae28e059fcd05de04d5a7a3c6a940c6a72fb5754",
+      "image_digest": "sha256:30522bf9abb6d01c8b99c8e63e2889cd79cb3298cc8af46a8b82df478bbf1612",
+      "path": "/fixture/evidence",
+      "schema_version": "evidence-bundle-v2",
+      "health_probe": "/healthz",
+      "mode": "stub"
+    }
+  ]
+}
