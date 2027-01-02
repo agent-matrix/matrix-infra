@@ -110,3 +110,7 @@ docs-build: ## Build the static docs site into ./site (requires mkdocs)
 lint: ## Lightweight checks for YAML formatting and obvious manifest issues
 	@echo "Running basic lint checks…"
 	@python3 -c "$$LINT_SCRIPT"
+
+.PHONY: living-matrix
+living-matrix: ## Run the offline LM-001 fixture in disposable Linux network namespaces
+	@python3 -I -S -B scripts/living_matrix_profile.py
